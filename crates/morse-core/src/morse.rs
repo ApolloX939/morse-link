@@ -1,5 +1,7 @@
 //! Morse timing, press classification, and decoding.
 
+use serde::{Deserialize, Serialize};
+
 pub const MIN_WPM: u32 = 5;
 pub const MAX_WPM: u32 = 40;
 
@@ -7,7 +9,8 @@ pub const MAX_WPM: u32 = 40;
 const MAX_PATTERN: usize = 6;
 
 /// One keyed element, or the silence that ends a letter or word.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Symbol {
     Dit,
     Dah,
