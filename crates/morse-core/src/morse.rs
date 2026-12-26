@@ -27,6 +27,16 @@ impl Symbol {
             Symbol::LetterGap | Symbol::WordGap => 0,
         }
     }
+
+    /// How long the tone or light stays off afterward. A letter gap extends the
+    /// gap after a dit or dah, and a word gap extends the letter gap before it.
+    pub fn off_ms(self, unit_ms: u32) -> u32 {
+        match self {
+            Symbol::Dit | Symbol::Dah => unit_ms,
+            Symbol::LetterGap => unit_ms * 2,
+            Symbol::WordGap => unit_ms * 4,
+        }
+    }
 }
 
 /// Length of one dit in milliseconds, using the 50-unit word "PARIS".
@@ -157,6 +167,16 @@ mod tests {
         assert_eq!(Dah.on_ms(100), 300);
         assert_eq!(LetterGap.on_ms(100), 0);
         assert_eq!(WordGap.on_ms(100), 0);
+    }
+
+    #[test]
+    fn off_times_add_up_to_the_standard_gaps() {
+        let letter_gap = Dit.off_ms(100) + LetterGap.off_ms(100);
+        assert_eq!(Dit.off_ms(100), 100);
+        assert_eq!(Dah.off_ms(100), 100);
+        assert_eq!(letter_gap, 300);
+        // A word gap always follows a letter gap.
+        assert_eq!(letter_gap + WordGap.off_ms(100), 700);
     }
 
     fn decode(symbols: &[Symbol]) -> String {
