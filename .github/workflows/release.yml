@@ -42,6 +42,44 @@ jobs:
           cp "target/${{ matrix.target }}/release/morse-server${{ matrix.suffix }}" "$file"
           gh release upload "$TAG" "$file" --clobber
 
+  desktop-windows:
+    name: Desktop app (Windows)
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          rustup toolchain install stable --profile minimal
+          cargo +stable build --locked --release -p morse-desktop
+      - name: Attach to the release
+        run: |
+          file="morse-link-$TAG-windows-x86_64.exe"
+          cp target/release/morse-desktop.exe "$file"
+          gh release upload "$TAG" "$file" --clobber
+
+  desktop-linux:
+    name: Desktop app (Linux)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        # An older system's libraries make it run on older distributions too.
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src ubuntu:22.04 bash -ec '
+            apt-get update -qq
+            apt-get install -y -qq --no-install-recommends \
+              ca-certificates curl gcc libasound2-dev libc6-dev pkg-config
+            curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            . "$HOME/.cargo/env"
+            cargo build --locked --release -p morse-desktop'
+      - name: Attach to the release
+        run: |
+          file="morse-link-$TAG-linux-x86_64"
+          cp target/release/morse-desktop "$file"
+          gh release upload "$TAG" "$file" --clobber
+
   app:
     name: Android app
     runs-on: ubuntu-24.04
