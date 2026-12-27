@@ -64,6 +64,11 @@ pub fn classify_silence(silent_ms: u32, unit_ms: u32) -> Option<Symbol> {
     }
 }
 
+/// The dots and dashes of a character, if it has any.
+pub fn pattern(character: char) -> Option<&'static str> {
+    TABLE.iter().find(|(_, c)| *c == character).map(|(p, _)| *p)
+}
+
 /// Turns a stream of symbols into text, one letter at a time.
 #[derive(Debug, Default)]
 pub struct Decoder {
