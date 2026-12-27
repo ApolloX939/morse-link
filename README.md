@@ -1,0 +1,130 @@
+# Morse Link
+
+An Android app for sending Morse code to other phones, or by flashlight to
+anyone who can see you. It also teaches you Morse code. Phones reach each other
+through a small relay server written in Rust.
+
+## Features
+
+- **Talk over the network.** Phones on the same named channel hear each other.
+- **Talk by line of sight.** The phone's flashlight blinks as you key. This is
+  send only, and needs no server. You can use it with the network or without.
+- **Two ways to key.** Use one big button (short press for a dit, long press for
+  a dah), or separate dit and dah buttons. The phone beeps as you key.
+- **Received code** plays as a tone, vibration, flashlight, or any mix of them.
+- **Training,** with no server needed:
+  - **Learn** adds characters one by one, using the Koch method.
+  - **Drill** plays one character at a time and measures your reaction.
+  - **Send** grades the timing of your keying.
+  - **Copy** plays words, radio terms, and callsigns.
+  - **Stats** shows your progress and the characters you mix up.
+
+## Run the server
+
+You need a recent stable [Rust](https://rustup.rs). Run these commands from the
+top folder of this repository.
+
+1. Create your server's key:
+
+   ```
+   cargo run --release -p morse-server -- keygen
+   ```
+
+   This saves the private key in `server.key` and prints the public key.
+
+2. Replace the contents of `server.pub` with the public key it printed. The app
+   is built with this key and connects only to the server that holds the
+   matching private key, so build the app after this step.
+
+3. Start the server:
+
+   ```
+   cargo run --release -p morse-server
+   ```
+
+It listens on port 7373 on all network interfaces. To choose another address or
+key file, add them in that order:
+
+```
+cargo run --release -p morse-server -- 0.0.0.0:9000 path/to/server.key
+```
+
+Keep `server.key` private and back it up. If you lose it, you need a new key and
+everyone needs a newly built app. Git ignores `*.key` files.
+
+## Build the app
+
+You need:
+
+- Rust, with the Android targets and [cargo-ndk](https://github.com/bbqsrc/cargo-ndk):
+
+  ```
+  rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+  cargo install cargo-ndk
+  ```
+
+- JDK 17 or newer (tested with 25)
+- The Android SDK, with platform 37 and NDK 28.2.13676358. Set `ANDROID_HOME` to
+  its folder.
+
+Then build it from the `android` folder. On Windows, use `gradlew.bat` in place
+of `./gradlew`.
+
+```
+cd android
+./gradlew assembleDebug
+```
+
+The app is saved as `app/build/outputs/apk/debug/app-debug.apk`. To install it
+on a phone with USB debugging turned on:
+
+```
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+It runs on Android 8.0 and newer.
+
+## Connect
+
+On the **Talk** tab, enter the server's address, your callsign, and a channel
+name, then turn on **Network**. Everyone who uses the same channel name hears
+each other. A bare address such as `192.168.1.5` uses port 7373. For
+another port, add it: `192.168.1.5:9000`.
+
+To use the flashlight, turn on **Line of sight**.
+
+## Security
+
+Traffic between each phone and the server is encrypted with the
+[Noise protocol](https://noiseprotocol.org), and the app checks that it has
+reached the right server. Know the limits:
+
+- The server can read every message. Encryption is not phone to phone.
+- There are no accounts or passwords. Anyone with your `server.pub` who can reach
+  your server can join any channel and use any callsign.
+- Code is sent as you key it, so someone watching the network can see the timing
+  of your keying even though they can't read the messages.
+
+## Tests
+
+```
+cargo test --workspace
+cd android
+./gradlew testDebugUnitTest
+```
+
+## Project layout
+
+| Folder | Contents |
+|---|---|
+| `crates/morse-core` | Morse timing, messages, encryption, and training logic |
+| `crates/morse-server` | The relay server |
+| `crates/morse-android` | Connects the Rust code to the app |
+| `crates/uniffi-bindgen` | Generates the Kotlin side of that connection |
+| `android` | The app, in Kotlin and Jetpack Compose |
+
+## License
+
+[MIT](LICENSE). The word lists come from
+[morse-trainer](https://github.com/stevet11/morse-trainer) by Steve Thielemann,
+also under the [MIT license](crates/morse-core/src/training/words/LICENSE).
