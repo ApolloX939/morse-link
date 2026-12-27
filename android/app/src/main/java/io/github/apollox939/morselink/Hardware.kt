@@ -7,6 +7,7 @@ import android.hardware.camera2.CameraManager
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.os.Process
 import android.os.VibrationEffect
 import android.os.Vibrator
 import java.util.concurrent.Executors
@@ -19,11 +20,9 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /** The flashlight. It is lit while anything wants it lit. */
 class Torch(context: Context) {
-    enum class User { KEYING, RECEIVING }
-
     private val cameras = context.getSystemService(CameraManager::class.java)
     private val cameraId = findCameraWithFlash()
-    private val users = mutableSetOf<User>()
+    private val switch = SharedSwitch { lit -> worker.execute { switchTo(lit) } }
     private val state = MutableStateFlow<String?>(null)
 
     // Switching the light can block, and must stay in order.
@@ -35,18 +34,13 @@ class Torch(context: Context) {
     val problem: StateFlow<String?> = state.asStateFlow()
 
     /** Call from the main thread. */
-    fun set(user: User, lit: Boolean) {
-        val id = cameraId ?: return
-        val before = users.isNotEmpty()
-        if (lit) users += user else users -= user
-        val after = users.isNotEmpty()
-        if (before != after) worker.execute { switch(id, after) }
-    }
+    fun set(user: User, lit: Boolean) = switch.set(user, lit)
 
     /** Lets the last switch finish, then stops. */
     fun close() = worker.shutdown()
 
-    private fun switch(id: String, lit: Boolean) {
+    private fun switchTo(lit: Boolean) {
+        val id = cameraId ?: return
         state.value = try {
             cameras.setTorchMode(id, lit)
             null
@@ -86,6 +80,7 @@ class Beeper {
     @Volatile
     private var sounding = false
     private var session: Session? = null
+    private val switch = SharedSwitch { sounding = it }
 
     fun start() {
         if (session != null) return
@@ -94,16 +89,14 @@ class Beeper {
     }
 
     fun stop() {
-        sounding = false
         session?.running = false
         session = null
     }
 
-    fun set(on: Boolean) {
-        sounding = on
-    }
+    fun set(user: User, on: Boolean) = switch.set(user, on)
 
     private fun stream(session: Session) {
+        Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
         val track = AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -121,6 +114,10 @@ class Beeper {
             .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
             .build()
         try {
+            // A short buffer keeps the beep in step with the finger. It grows if
+            // this phone can't keep up.
+            track.setBufferSizeInFrames(BLOCK * 4)
+            var underruns = 0
             track.play()
             val block = ShortArray(BLOCK)
             var phase = 0.0
@@ -134,6 +131,10 @@ class Beeper {
                     phase = (phase + 2 * PI * FREQUENCY / SAMPLE_RATE) % (2 * PI)
                 }
                 if (track.write(block, 0, block.size) < 0) break
+                if (track.underrunCount > underruns) {
+                    underruns = track.underrunCount
+                    track.setBufferSizeInFrames(track.bufferSizeInFrames + BLOCK * 2)
+                }
             }
         } finally {
             track.release()

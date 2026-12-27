@@ -62,6 +62,7 @@ class MorseViewModel(application: Application) : AndroidViewModel(application) {
     private var playback: Playback? = null
     private var keying: Job? = null
     private var network: Job? = null
+    private var visible = false
 
     val link = client.link
 
@@ -72,13 +73,13 @@ class MorseViewModel(application: Application) : AndroidViewModel(application) {
         if (settings.wpm != old.wpm) keyer.setWpm(settings.wpm.toUInt())
         if (settings.twoButtons != old.twoButtons) {
             keyer.reset()
-            torch.set(Torch.User.KEYING, false)
+            stopKeyOutputs()
         }
     }
 
     fun turnLight(on: Boolean) {
         lightOn = on
-        if (!on) torch.set(Torch.User.KEYING, false)
+        if (!on) torch.set(User.KEYING, false)
     }
 
     fun turnNetwork(on: Boolean) {
@@ -106,11 +107,13 @@ class MorseViewModel(application: Application) : AndroidViewModel(application) {
     /** Starts watching the keyer. Call when the app becomes visible. */
     fun startKeying() {
         keying?.cancel()
+        visible = true
+        updateBeeper()
         keying = viewModelScope.launch {
             while (true) {
                 keyer.poll(SystemClock.uptimeMillis().toULong())?.let {
                     keyed(it)
-                    flash(it)
+                    sound(it)
                 }
                 delay(KEYER_POLL_MS)
             }
@@ -120,16 +123,18 @@ class MorseViewModel(application: Application) : AndroidViewModel(application) {
     fun stopKeying() {
         keying?.cancel()
         keyer.reset()
-        torch.set(Torch.User.KEYING, false)
+        stopKeyOutputs()
+        visible = false
+        updateBeeper()
     }
 
     fun press(time: Long) {
         keyer.press(time.toULong())
-        if (lightOn) torch.set(Torch.User.KEYING, true)
+        startKeyOutputs()
     }
 
     fun release(time: Long) {
-        torch.set(Torch.User.KEYING, false)
+        stopKeyOutputs()
         keyer.release(time.toULong())?.let(::keyed)
     }
 
@@ -139,7 +144,7 @@ class MorseViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         stopKeying()
-        torch.set(Torch.User.RECEIVING, false)
+        torch.set(User.RECEIVING, false)
         torch.close()
         beeper.stop()
     }
@@ -149,13 +154,13 @@ class MorseViewModel(application: Application) : AndroidViewModel(application) {
         myDecoder.push(symbol)?.let { append(null, it) }
     }
 
-    private fun CoroutineScope.flash(symbol: Symbol) {
+    private fun CoroutineScope.sound(symbol: Symbol) {
         val lit = onMs(symbol, keyer.unitMs()).toLong()
-        if (!lightOn || lit == 0L) return
+        if (lit == 0L) return
         launch {
-            torch.set(Torch.User.KEYING, true)
+            startKeyOutputs()
             delay(lit)
-            torch.set(Torch.User.KEYING, false)
+            stopKeyOutputs()
         }
     }
 
@@ -163,7 +168,7 @@ class MorseViewModel(application: Application) : AndroidViewModel(application) {
         val player = Playback(on = ::startOutputs, off = ::stopOutputs)
         val playing = launch { player.run() }
         playback = player
-        beeper.start()
+        updateBeeper()
         try {
             client.run(url, settings.callsign, settings.channel)
         } finally {
@@ -171,22 +176,37 @@ class MorseViewModel(application: Application) : AndroidViewModel(application) {
             // A newer connection may already have taken over.
             if (playback === player) {
                 playback = null
-                beeper.stop()
+                updateBeeper()
                 peers.clear()
             }
         }
     }
 
+    /** The beeper needs to stream only while something could make a sound. */
+    private fun updateBeeper() {
+        if (visible || playback != null) beeper.start() else beeper.stop()
+    }
+
+    private fun startKeyOutputs() {
+        beeper.set(User.KEYING, true)
+        if (lightOn) torch.set(User.KEYING, true)
+    }
+
+    private fun stopKeyOutputs() {
+        beeper.set(User.KEYING, false)
+        torch.set(User.KEYING, false)
+    }
+
     private fun startOutputs(ms: Long) {
         val outputs = settings.outputs
-        if (Output.TONE in outputs) beeper.set(true)
+        if (Output.TONE in outputs) beeper.set(User.RECEIVING, true)
         if (Output.VIBRATION in outputs) buzzer.buzz(ms)
-        if (Output.FLASHLIGHT in outputs) torch.set(Torch.User.RECEIVING, true)
+        if (Output.FLASHLIGHT in outputs) torch.set(User.RECEIVING, true)
     }
 
     private fun stopOutputs() {
-        beeper.set(false)
-        torch.set(Torch.User.RECEIVING, false)
+        beeper.set(User.RECEIVING, false)
+        torch.set(User.RECEIVING, false)
     }
 
     private fun receive(message: ServerMessage) {
