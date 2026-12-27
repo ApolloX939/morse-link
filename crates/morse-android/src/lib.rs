@@ -1,5 +1,7 @@
 //! Exposes `morse-core` to Kotlin.
 
+mod training;
+
 use std::sync::{Mutex, MutexGuard};
 
 use morse_core::protocol::{ClientMessage, ServerMessage};

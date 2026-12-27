@@ -26,8 +26,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -71,12 +73,32 @@ fun MorseScreen(model: MorseViewModel, onNetworkChange: (Boolean) -> Unit) {
                 Modifier.safeDrawingPadding().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Switches(model, onNetworkChange)
-                if (!model.networkOn) ConnectionFields(model)
-                Messages(model, Modifier.weight(1f))
-                KeyerOptions(model)
-                // The keyboard needs the space, and nobody keys while typing.
-                if (!WindowInsets.isImeVisible) Keys(model)
+                PrimaryTabRow(if (model.isTraining) 1 else 0) {
+                    val idle = MaterialTheme.colorScheme.onSurfaceVariant
+                    Tab(
+                        !model.isTraining,
+                        { model.openTraining(false) },
+                        text = { Text("Talk") },
+                        unselectedContentColor = idle,
+                    )
+                    Tab(
+                        model.isTraining,
+                        { model.openTraining(true) },
+                        text = { Text("Train") },
+                        unselectedContentColor = idle,
+                    )
+                }
+                if (model.isTraining) {
+                    TrainingScreen(model, Modifier.weight(1f))
+                } else {
+                    Switches(model, onNetworkChange)
+                    if (!model.networkOn) ConnectionFields(model)
+                    Messages(model, Modifier.weight(1f))
+                    OutputOptions(model, "Play received code as")
+                    KeyerOptions(model)
+                    // The keyboard needs the space, and nobody keys while typing.
+                    if (!WindowInsets.isImeVisible) Keys(model)
+                }
             }
         }
     }
@@ -179,9 +201,9 @@ private fun Messages(model: MorseViewModel, modifier: Modifier) {
 }
 
 @Composable
-private fun KeyerOptions(model: MorseViewModel) {
+fun OutputOptions(model: MorseViewModel, label: String) {
     val settings = model.settings
-    Text("Play received code as", style = MaterialTheme.typography.labelMedium)
+    Text(label, style = MaterialTheme.typography.labelMedium)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (output in Output.entries) {
             FilterChip(
@@ -192,6 +214,11 @@ private fun KeyerOptions(model: MorseViewModel) {
             )
         }
     }
+}
+
+@Composable
+fun KeyerOptions(model: MorseViewModel) {
+    val settings = model.settings
     Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -206,12 +233,18 @@ private fun KeyerOptions(model: MorseViewModel) {
             onClick = { model.update { copy(twoButtons = true) } },
             label = { Text("2 buttons") },
         )
-        SpeedField(settings.wpm, model.speeds) { model.update { copy(wpm = it) } }
+        SpeedField("WPM", settings.wpm, model.speeds) { model.update { copy(wpm = it) } }
     }
 }
 
 @Composable
-private fun SpeedField(wpm: Int, speeds: IntRange, onChange: (Int) -> Unit) {
+fun SpeedField(
+    label: String,
+    wpm: Int,
+    speeds: IntRange,
+    modifier: Modifier = Modifier.width(140.dp),
+    onChange: (Int) -> Unit,
+) {
     var text by rememberSaveable { mutableStateOf(wpm.toString()) }
     OutlinedTextField(
         text,
@@ -219,8 +252,8 @@ private fun SpeedField(wpm: Int, speeds: IntRange, onChange: (Int) -> Unit) {
             text = input.filter(Char::isDigit).take(2)
             text.toIntOrNull()?.takeIf { it in speeds }?.let(onChange)
         },
-        Modifier.width(140.dp),
-        label = { Text("WPM (${speeds.first}–${speeds.last})") },
+        modifier,
+        label = { Text("$label (${speeds.first}–${speeds.last})") },
         isError = text.toIntOrNull() !in speeds,
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -228,7 +261,7 @@ private fun SpeedField(wpm: Int, speeds: IntRange, onChange: (Int) -> Unit) {
 }
 
 @Composable
-private fun Keys(model: MorseViewModel) {
+fun Keys(model: MorseViewModel) {
     Row(Modifier.height(200.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         val key = Modifier.weight(1f).fillMaxHeight()
         if (model.settings.twoButtons) {

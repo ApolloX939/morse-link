@@ -995,6 +995,7 @@ name = "morse-android"
 version = "0.1.0"
 dependencies = [
  "morse-core",
+ "rand 0.9.5",
  "thiserror",
  "uniffi",
 ]

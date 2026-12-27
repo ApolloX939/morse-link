@@ -17,6 +17,7 @@ import io.github.apollox939.morselink.core.builtInServerKey
 import io.github.apollox939.morselink.core.maxWpm
 import io.github.apollox939.morselink.core.minWpm
 import io.github.apollox939.morselink.core.onMs
+import io.github.apollox939.morselink.core.spacing
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -65,6 +66,32 @@ class MorseViewModel(application: Application) : AndroidViewModel(application) {
     private var visible = false
 
     val link = client.link
+
+    /** Whether the training screen is open. Nothing keyed there is sent. */
+    var isTraining by mutableStateOf(false)
+        private set
+    private val progress = ProgressStore(application.filesDir)
+    private val trainer = progress.load()
+    val training = Training(
+        scope = viewModelScope,
+        trainer = trainer,
+        spacing = { spacing(settings.characterWpm.toUInt(), settings.overallWpm.toUInt()) },
+        sendingUnitMs = keyer::unitMs,
+        on = ::startOutputs,
+        off = ::stopOutputs,
+        onProgress = { progress.save(trainer) },
+        steadyMs = SystemClock::uptimeMillis,
+        epochSeconds = { System.currentTimeMillis() / 1000 },
+    )
+    private var pressedAt = 0L
+
+    fun openTraining(open: Boolean) {
+        isTraining = open
+        keyer.reset()
+        stopKeyOutputs()
+        training.cancel()
+        training.clear()
+    }
 
     fun update(change: Settings.() -> Settings) {
         val old = settings
@@ -122,6 +149,7 @@ class MorseViewModel(application: Application) : AndroidViewModel(application) {
 
     fun stopKeying() {
         keying?.cancel()
+        training.cancel()
         keyer.reset()
         stopKeyOutputs()
         visible = false
@@ -130,12 +158,15 @@ class MorseViewModel(application: Application) : AndroidViewModel(application) {
 
     fun press(time: Long) {
         keyer.press(time.toULong())
+        pressedAt = time
+        if (isTraining) training.keyDown()
         startKeyOutputs()
     }
 
     fun release(time: Long) {
         stopKeyOutputs()
         keyer.release(time.toULong())?.let(::keyed)
+        if (isTraining) training.keyed(pressedAt, time)
     }
 
     fun tapDit() = keyer.tapDit()
@@ -150,6 +181,7 @@ class MorseViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun keyed(symbol: Symbol) {
+        if (isTraining) return
         client.send(symbol, keyer.unitMs())
         myDecoder.push(symbol)?.let { append(null, it) }
     }
@@ -157,6 +189,7 @@ class MorseViewModel(application: Application) : AndroidViewModel(application) {
     private fun CoroutineScope.sound(symbol: Symbol) {
         val lit = onMs(symbol, keyer.unitMs()).toLong()
         if (lit == 0L) return
+        if (isTraining) SystemClock.uptimeMillis().let { training.keyed(it, it + lit) }
         launch {
             startKeyOutputs()
             delay(lit)
@@ -222,7 +255,8 @@ class MorseViewModel(application: Application) : AndroidViewModel(application) {
                 peerDecoders -= message.callsign
             }
             is ServerMessage.Signal -> {
-                playback?.add(message.symbol, message.unitMs)
+                // Playing it now would get mixed up with the training.
+                if (!isTraining) playback?.add(message.symbol, message.unitMs)
                 peerDecoders.getOrPut(message.from) { Decoder() }.push(message.symbol)
                     ?.let { append(message.from, it) }
             }

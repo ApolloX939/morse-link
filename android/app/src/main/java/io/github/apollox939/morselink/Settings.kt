@@ -11,6 +11,10 @@ data class Settings(
     val wpm: Int = 12,
     val twoButtons: Boolean = false,
     val outputs: Set<Output> = setOf(Output.TONE),
+
+    /** In training: how fast each character is, and how fast they follow each other. */
+    val characterWpm: Int = 20,
+    val overallWpm: Int = 10,
 )
 
 class SettingsStore(context: Context) {
@@ -27,6 +31,8 @@ class SettingsStore(context: Context) {
             wpm = preferences.getInt("wpm", defaults.wpm),
             twoButtons = preferences.getBoolean("twoButtons", defaults.twoButtons),
             outputs = Output.entries.filter { it.name in saved }.toSet().ifEmpty { defaults.outputs },
+            characterWpm = preferences.getInt("characterWpm", defaults.characterWpm),
+            overallWpm = preferences.getInt("overallWpm", defaults.overallWpm),
         )
     }
 
@@ -35,6 +41,8 @@ class SettingsStore(context: Context) {
         putString("callsign", settings.callsign)
         putString("channel", settings.channel)
         putInt("wpm", settings.wpm)
+        putInt("characterWpm", settings.characterWpm)
+        putInt("overallWpm", settings.overallWpm)
         putBoolean("twoButtons", settings.twoButtons)
         putStringSet("outputs", settings.outputs.map { it.name }.toSet())
     }
