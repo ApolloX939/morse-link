@@ -137,7 +137,7 @@ impl Station {
             return;
         }
         let old = mem::replace(&mut self.settings, new);
-        if self.settings.two_buttons != old.two_buttons {
+        if self.settings.layout != old.layout {
             self.stop_keying(now);
         }
         self.keyer.set_wpm(self.settings.wpm);
@@ -370,6 +370,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use super::*;
+    use crate::store::Layout;
 
     type Heard = Arc<Mutex<Vec<(User, bool, u64)>>>;
 
@@ -414,11 +415,11 @@ mod tests {
     #[test]
     fn taps_become_evenly_spaced_code() {
         let (mut station, heard) = station();
-        let two_buttons = Settings {
-            two_buttons: true,
+        let two_keys = Settings {
+            layout: Layout::TwoKeys,
             ..Settings::default()
         };
-        station.update(two_buttons, 0);
+        station.update(two_keys, 0);
         heard.lock().unwrap().clear();
         station.tap(true);
         station.tap(false);

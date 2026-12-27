@@ -113,7 +113,11 @@ Use the on-screen keys, or the keyboard:
 |---|---|
 | 1 key | Hold Space: short for a dit, long for a dah |
 | 2 keys | Z for a dit, X for a dah |
-| Both | Backspace to erase your last word |
+| Mouse | Z for a dit, X for a dah |
+| Any | Backspace to erase your last word |
+
+With **Mouse**, left-click the pad for a dit and right-click it for a dah. **Swap
+buttons** switches them.
 
 Your settings and training progress are kept in
 `%APPDATA%\apollox939\Morse Link\data` on Windows, and `~/.local/share/morselink`

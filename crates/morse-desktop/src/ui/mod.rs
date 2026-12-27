@@ -51,10 +51,14 @@ impl Screen {
 
         let has_keys = !station.is_training() || self.page == Page::Send;
         if has_keys {
-            Panel::bottom("keys")
+            let panel = Panel::bottom("keys")
                 .frame(padding(8, 12))
                 .show_separator_line(false)
                 .show(ui, |ui| keys::show(ui, station, &mut settings, now));
+            // Its height is only a guess at first, which puts it too low.
+            if panel.response.rect.bottom() > ui.max_rect().bottom() + 1.0 {
+                ui.ctx().request_discard("the keys did not fit");
+            }
         }
         CentralPanel::default().frame(padding(8, 4)).show(ui, |ui| {
             for problem in [station.sound_problem(), station.save_problem()]

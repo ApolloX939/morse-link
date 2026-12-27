@@ -13,6 +13,19 @@ use serde::{Deserialize, Serialize};
 const SETTINGS: &str = "settings";
 const PROGRESS: &str = "progress";
 
+/// How to key.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Layout {
+    /// One key, held for shorter or longer.
+    #[default]
+    OneKey,
+    /// A key for dits and another for dahs.
+    TwoKeys,
+    /// A mouse button for dits and the other for dahs.
+    MouseButtons,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -20,7 +33,9 @@ pub struct Settings {
     pub callsign: String,
     pub channel: String,
     pub wpm: u32,
-    pub two_buttons: bool,
+    pub layout: Layout,
+    /// Makes the left mouse button the dah.
+    pub swap_mouse_buttons: bool,
     /// In training: how fast each character is, and how fast they follow each other.
     pub character_wpm: u32,
     pub overall_wpm: u32,
@@ -33,7 +48,8 @@ impl Default for Settings {
             callsign: String::new(),
             channel: String::new(),
             wpm: 12,
-            two_buttons: false,
+            layout: Layout::default(),
+            swap_mouse_buttons: false,
             character_wpm: 20,
             overall_wpm: 10,
         }

@@ -1,11 +1,11 @@
 //! Uses the screens the way a person would.
 
-use eframe::egui::Key;
+use eframe::egui::{Event, Key, Modifiers, PointerButton};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use morse_core::training::Mode;
 use morse_desktop::station::Station;
-use morse_desktop::store::Settings;
+use morse_desktop::store::{Layout, Settings};
 use morse_desktop::training::Phase;
 use morse_desktop::ui::{Screen, apply_style};
 
@@ -77,7 +77,7 @@ fn space_does_not_click_what_was_clicked_last() {
     click(&mut app, "1 key");
     app.key_press(Key::Space);
     app.run();
-    assert!(!app.state().station.settings().two_buttons);
+    assert_eq!(app.state().station.settings().layout, Layout::OneKey);
     assert!(!app.state().station.is_on());
 }
 
@@ -94,6 +94,100 @@ fn z_and_x_key_dits_and_dahs() {
     app.run();
     wait(&mut app, 2_000);
     assert_eq!(heard(&app), "N T");
+}
+
+/// Clicks the pad for both mouse buttons, and lets the code play.
+fn click_pad(app: &mut Harness<'_, App>, buttons: &[PointerButton]) {
+    for button in buttons {
+        app.get_by_label_contains("Left click")
+            .click_button(*button);
+        app.run();
+    }
+    wait(app, 2_500);
+}
+
+#[test]
+fn left_click_is_a_dit_and_right_click_a_dah() {
+    let mut app = open();
+    click(&mut app, "Mouse");
+    let (left, right) = (PointerButton::Primary, PointerButton::Secondary);
+    click_pad(&mut app, &[left, right]);
+    assert_eq!(heard(&app), "A");
+    // Z and X stay the same.
+    app.key_press(Key::X);
+    app.run();
+    wait(&mut app, 2_500);
+    assert_eq!(heard(&app), "A T");
+}
+
+#[test]
+fn mouse_buttons_can_be_swapped() {
+    let mut app = open();
+    assert!(app.query_by_label("Swap buttons").is_none());
+    click(&mut app, "Mouse");
+    app.get_by_label("Left click: dit  •\nRight click: dah  —");
+    click(&mut app, "Swap buttons");
+    app.get_by_label("Left click: dah  —\nRight click: dit  •");
+    let (left, right) = (PointerButton::Primary, PointerButton::Secondary);
+    click_pad(&mut app, &[left, right]);
+    assert_eq!(heard(&app), "N");
+}
+
+#[test]
+fn mouse_buttons_may_overlap() {
+    let mut app = open();
+    click(&mut app, "Mouse");
+    let pos = app.get_by_label_contains("Left click").rect().center();
+    let (left, right) = (PointerButton::Primary, PointerButton::Secondary);
+    app.event(Event::PointerMoved(pos));
+    app.run();
+    for (button, pressed) in [(left, true), (right, true), (left, false), (right, false)] {
+        app.event(Event::PointerButton {
+            pos,
+            button,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        app.run();
+    }
+    wait(&mut app, 2_500);
+    assert_eq!(heard(&app), "A");
+}
+
+#[test]
+fn a_new_layout_shows_at_once() {
+    let mut app = open();
+    app.get_by_label("2 keys").click();
+    app.run();
+    assert!(app.query_by_label("Hold to key").is_none());
+    app.key_press(Key::Z);
+    app.run();
+    wait(&mut app, 2_500);
+    assert_eq!(heard(&app), "E");
+}
+
+#[test]
+fn clicks_outside_the_pad_do_not_key() {
+    let mut app = open();
+    click(&mut app, "Mouse");
+    app.get_by_label("Connect").click_secondary();
+    app.run();
+    click(&mut app, "Train");
+    click(&mut app, "Talk");
+    wait(&mut app, 2_500);
+    assert_eq!(heard(&app), "");
+}
+
+#[test]
+fn the_mouse_works_for_sending_exercises() {
+    let mut app = open();
+    click(&mut app, "Mouse");
+    click(&mut app, "Train");
+    click(&mut app, "Send");
+    click(&mut app, "Start");
+    click_pad(&mut app, &[PointerButton::Primary]);
+    wait(&mut app, 2_000);
+    assert_eq!(app.state().station.training.report().unwrap().text, "E");
 }
 
 /// Keys T, which takes effect within 2 seconds.

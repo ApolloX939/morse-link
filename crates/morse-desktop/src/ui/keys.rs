@@ -1,13 +1,18 @@
 //! The Morse keys, on screen and on the keyboard.
 
 use eframe::egui::{
-    Align2, Event, FontId, Key, Response, Role, Sense, Slider, Ui, Vec2, WidgetInfo, vec2,
+    self, Align, Align2, Event, FontId, Key, Rect, Response, Role, Sense, Slider, Ui, Vec2,
+    WidgetInfo, vec2,
 };
 use morse_core::morse::{MAX_WPM, MIN_WPM};
 
 use super::style::{AMBER, FAINT_TEXT, ON_AMBER, RAISED, TEXT};
 use crate::station::Station;
-use crate::store::Settings;
+use crate::store::{Layout, Settings};
+
+const DIT: &str = "dit  •";
+const DAH: &str = "dah  —";
+const HEIGHT: f32 = 130.0;
 
 const HOLD_KEY: Key = Key::Space;
 const DIT_KEY: Key = Key::Z;
@@ -23,34 +28,78 @@ pub fn show(ui: &mut Ui, station: &mut Station, settings: &mut Settings, now: u6
     }
 
     ui.horizontal(|ui| {
-        ui.selectable_value(&mut settings.two_buttons, false, "1 key");
-        ui.selectable_value(&mut settings.two_buttons, true, "2 keys");
-        // Leaves room for the smallest window.
-        ui.spacing_mut().slider_width = 75.0;
+        for (layout, label) in [
+            (Layout::OneKey, "1 key"),
+            (Layout::TwoKeys, "2 keys"),
+            (Layout::MouseButtons, "Mouse"),
+        ] {
+            ui.selectable_value(&mut settings.layout, layout, label);
+        }
+        if settings.layout == Layout::MouseButtons {
+            ui.checkbox(&mut settings.swap_mouse_buttons, "Swap buttons");
+        }
+    });
+    ui.horizontal(|ui| {
         speed(ui, "Speed", &mut settings.wpm);
+        if !station.is_training() {
+            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                let hint = "Sends 8 dits, which erases your last word for everyone (Backspace)";
+                if ui.button("Erase word").on_hover_text(hint).clicked() {
+                    station.erase_word();
+                }
+            });
+        }
     });
 
-    let height = 130.0;
-    if station.settings().two_buttons {
-        ui.horizontal(|ui| {
-            let width = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
-            let size = vec2(width, height);
-            for (label, hint, is_dah, keyed) in [
-                ("dit  •", "Z", false, keyboard.dits),
-                ("dah  —", "X", true, keyboard.dahs),
-            ] {
-                let response = key(ui, label, hint, false, size);
-                for _ in 0..keyed + usize::from(is_tapped(ui, &response)) {
-                    station.tap(is_dah);
+    let size = vec2(ui.available_width(), HEIGHT);
+    // The station gets changed settings only after this.
+    match settings.layout {
+        Layout::OneKey => {
+            let is_down = station.is_keying();
+            let response = key(ui, "Hold to key", "or the Space key", is_down, size);
+            let is_held = keyboard.is_holding || response.is_pointer_button_down_on();
+            station.hold(is_held, now);
+            return;
+        }
+        Layout::TwoKeys => {
+            ui.horizontal(|ui| {
+                let gap = ui.spacing().item_spacing.x;
+                let size = vec2((size.x - gap) / 2.0, HEIGHT);
+                for (label, hint, is_dah) in
+                    [(DIT, "or the Z key", false), (DAH, "or the X key", true)]
+                {
+                    let response = key(ui, label, hint, false, size);
+                    if is_tapped(ui, &response) {
+                        station.tap(is_dah);
+                    }
                 }
+            });
+        }
+        Layout::MouseButtons => {
+            let is_swapped = settings.swap_mouse_buttons;
+            let (left, right) = if is_swapped { (DAH, DIT) } else { (DIT, DAH) };
+            let label = format!("Left click: {left}\nRight click: {right}");
+            let rect = Rect::from_min_size(ui.cursor().min, size);
+            let is_down = ui.input(|i| {
+                let is_over = i
+                    .pointer
+                    .interact_pos()
+                    .is_some_and(|pos| rect.contains(pos));
+                is_over && (i.pointer.primary_down() || i.pointer.secondary_down())
+            });
+            let pad = key(ui, &label, "or the Z and X keys", is_down, size);
+            if is_tapped(ui, &pad) {
+                station.tap(is_swapped);
             }
-        });
-    } else {
-        let size = vec2(ui.available_width(), height);
-        let is_down = station.is_keying();
-        let response = key(ui, "Hold to key", "Space", is_down, size);
-        let is_held = keyboard.is_holding || response.is_pointer_button_down_on();
-        station.hold(is_held, now);
+            if pad.contains_pointer() && ui.input(|i| i.pointer.secondary_pressed()) {
+                station.tap(!is_swapped);
+            }
+        }
+    }
+    for (taps, is_dah) in [(keyboard.dits, false), (keyboard.dahs, true)] {
+        for _ in 0..taps {
+            station.tap(is_dah);
+        }
     }
 }
 
@@ -121,18 +170,20 @@ fn key(ui: &mut Ui, label: &str, hint: &str, is_down: bool, size: Vec2) -> Respo
     };
     let painter = ui.painter();
     painter.rect_filled(rect, 20.0, fill);
-    let center = rect.center();
+    // Keeps the text in the middle when the label has two lines.
+    let drop = if label.contains('\n') { 13.0 } else { 0.0 };
+    let center = rect.center() + vec2(0.0, drop);
     painter.text(
-        center - vec2(0.0, 10.0),
-        Align2::CENTER_CENTER,
+        center + vec2(0.0, 8.0),
+        Align2::CENTER_BOTTOM,
         label,
         FontId::proportional(22.0),
         text,
     );
     painter.text(
-        center + vec2(0.0, 20.0),
-        Align2::CENTER_CENTER,
-        format!("or the {hint} key"),
+        center + vec2(0.0, 14.0),
+        Align2::CENTER_TOP,
+        hint,
         FontId::proportional(13.0),
         faint,
     );
