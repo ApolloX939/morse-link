@@ -3,3 +3,4 @@
 pub mod keyer;
 pub mod morse;
 pub mod protocol;
+pub mod secure;
