@@ -12,10 +12,15 @@ use crate::store::Settings;
 const HOLD_KEY: Key = Key::Space;
 const DIT_KEY: Key = Key::Z;
 const DAH_KEY: Key = Key::X;
+const ERASE_KEY: Key = Key::Backspace;
 
 pub fn show(ui: &mut Ui, station: &mut Station, settings: &mut Settings, now: u64) {
     // Read these first, so that Space doesn't also click a button.
     let keyboard = read_keyboard(ui);
+    // Training judges every dit, so a correction would only do harm there.
+    if keyboard.erases && !station.is_training() {
+        station.erase_word();
+    }
 
     ui.horizontal(|ui| {
         ui.selectable_value(&mut settings.two_buttons, false, "1 key");
@@ -61,6 +66,7 @@ struct Keyboard {
     is_holding: bool,
     dits: usize,
     dahs: usize,
+    erases: bool,
 }
 
 /// Takes the keys used for Morse, unless they are needed for typing.
@@ -84,12 +90,13 @@ fn read_keyboard(ui: &Ui) -> Keyboard {
             else {
                 return true;
             };
-            if modifiers.any() || ![HOLD_KEY, DIT_KEY, DAH_KEY].contains(key) {
+            if modifiers.any() || ![HOLD_KEY, DIT_KEY, DAH_KEY, ERASE_KEY].contains(key) {
                 return true;
             }
             let is_tap = *pressed && !*repeat;
             keyboard.dits += usize::from(is_tap && *key == DIT_KEY);
             keyboard.dahs += usize::from(is_tap && *key == DAH_KEY);
+            keyboard.erases |= is_tap && *key == ERASE_KEY;
             false
         });
         keyboard

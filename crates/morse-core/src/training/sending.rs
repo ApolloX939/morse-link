@@ -180,12 +180,11 @@ fn decode(sent: &[char], gaps: &[f64]) -> String {
             (gap >= Gap::Letter).then_some(Symbol::LetterGap),
             (gap == Gap::Word).then_some(Symbol::WordGap),
         ];
-        text.extend(
-            symbols
-                .into_iter()
-                .flatten()
-                .filter_map(|s| decoder.push(s)),
-        );
+        for symbol in symbols.into_iter().flatten() {
+            if let Some(decoded) = decoder.push(symbol) {
+                decoded.apply(&mut text);
+            }
+        }
     }
     text
 }

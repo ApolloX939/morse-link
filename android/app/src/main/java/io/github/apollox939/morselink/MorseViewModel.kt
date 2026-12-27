@@ -24,9 +24,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** Decoded text from one sender. `from` is null for this phone. */
-data class Line(val from: String?, val text: String)
-
 /** Everything here runs on the main thread. */
 class MorseViewModel(application: Application) : AndroidViewModel(application) {
     private val store = SettingsStore(application)
@@ -173,6 +170,9 @@ class MorseViewModel(application: Application) : AndroidViewModel(application) {
 
     fun tapDah() = keyer.tapDah()
 
+    /** Sends the signal for a mistake, which erases the last word for everyone. */
+    fun eraseWord() = keyer.correct()
+
     override fun onCleared() {
         stopKeying()
         torch.set(User.RECEIVING, false)
@@ -183,7 +183,7 @@ class MorseViewModel(application: Application) : AndroidViewModel(application) {
     private fun keyed(symbol: Symbol) {
         if (isTraining) return
         client.send(symbol, keyer.unitMs())
-        myDecoder.push(symbol)?.let { append(null, it) }
+        myDecoder.push(symbol)?.let { lines.show(null, it) }
     }
 
     private fun CoroutineScope.sound(symbol: Symbol) {
@@ -258,23 +258,13 @@ class MorseViewModel(application: Application) : AndroidViewModel(application) {
                 // Playing it now would get mixed up with the training.
                 if (!isTraining) playback?.add(message.symbol, message.unitMs)
                 peerDecoders.getOrPut(message.from) { Decoder() }.push(message.symbol)
-                    ?.let { append(message.from, it) }
+                    ?.let { lines.show(message.from, it) }
             }
             is ServerMessage.Error -> {}
         }
     }
 
-    private fun append(from: String?, text: String) {
-        val last = lines.lastOrNull()
-        when {
-            last != null && last.from == from -> lines[lines.lastIndex] = last.copy(text = last.text + text)
-            text.isNotBlank() -> lines += Line(from, text)
-        }
-        if (lines.size > MAX_LINES) lines.removeAt(0)
-    }
-
     private companion object {
         const val KEYER_POLL_MS = 5L
-        const val MAX_LINES = 200
     }
 }

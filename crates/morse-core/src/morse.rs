@@ -1,5 +1,7 @@
 //! Morse timing, press classification, and decoding.
 
+use std::mem;
+
 use serde::{Deserialize, Serialize};
 
 pub const MIN_WPM: u32 = 5;
@@ -7,6 +9,9 @@ pub const MAX_WPM: u32 = 40;
 
 /// The longest pattern in [`TABLE`].
 const MAX_PATTERN: usize = 6;
+
+/// This many dits in a row, or more, are the signal for a mistake.
+pub const ERROR_DITS: u32 = 8;
 
 /// One keyed element, or the silence that ends a letter or word.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -78,26 +83,61 @@ pub fn symbols(character: char) -> impl Iterator<Item = Symbol> {
     })
 }
 
+/// What a stream of symbols says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Decoded {
+    Text(String),
+    /// The sender made a mistake, and is about to repeat the last word.
+    EraseWord,
+}
+
+impl Decoded {
+    /// Changes the text decoded so far.
+    pub fn apply(&self, text: &mut String) {
+        match self {
+            Self::Text(more) => text.push_str(more),
+            Self::EraseWord => erase_word(text),
+        }
+    }
+}
+
+/// Removes the last word and any space after it.
+pub fn erase_word(text: &mut String) {
+    let kept = text
+        .trim_end()
+        .char_indices()
+        .rfind(|(_, c)| c.is_whitespace())
+        .map_or(0, |(i, space)| i + space.len_utf8());
+    text.truncate(kept);
+}
+
 /// Turns a stream of symbols into text, one letter at a time.
 #[derive(Debug, Default)]
 pub struct Decoder {
     pattern: String,
+    /// Dits since the letter began or since its last dah.
+    dits_in_a_row: u32,
+    has_dahs: bool,
     in_word: bool,
 }
 
 impl Decoder {
-    /// Returns the text completed by this symbol, if any.
-    pub fn push(&mut self, symbol: Symbol) -> Option<String> {
+    /// Returns what was completed by this symbol, if anything.
+    pub fn push(&mut self, symbol: Symbol) -> Option<Decoded> {
         match symbol {
             Symbol::Dit => self.key('.'),
             Symbol::Dah => self.key('-'),
-            Symbol::LetterGap => self.finish_letter().map(String::from),
+            Symbol::LetterGap => self.finish_letter(),
             Symbol::WordGap => {
-                let mut text: String = self.finish_letter().into_iter().collect();
-                if std::mem::take(&mut self.in_word) {
+                let mut text = match self.finish_letter() {
+                    Some(Decoded::EraseWord) => return Some(Decoded::EraseWord),
+                    Some(Decoded::Text(letter)) => letter,
+                    None => String::new(),
+                };
+                if mem::take(&mut self.in_word) {
                     text.push(' ');
                 }
-                (!text.is_empty()).then_some(text)
+                (!text.is_empty()).then_some(Decoded::Text(text))
             }
         }
     }
@@ -107,22 +147,38 @@ impl Decoder {
         &self.pattern
     }
 
-    fn key(&mut self, mark: char) -> Option<String> {
+    fn key(&mut self, mark: char) -> Option<Decoded> {
         // One mark past the longest pattern is enough to make it unknown.
         if self.pattern.len() <= MAX_PATTERN {
             self.pattern.push(mark);
         }
+        if mark == '.' {
+            self.dits_in_a_row = self.dits_in_a_row.saturating_add(1);
+        } else {
+            self.dits_in_a_row = 0;
+            self.has_dahs = true;
+        }
         None
     }
 
-    fn finish_letter(&mut self) -> Option<char> {
+    fn finish_letter(&mut self) -> Option<Decoded> {
         if self.pattern.is_empty() {
             return None;
         }
+        let pattern = mem::take(&mut self.pattern);
+        let dits = mem::take(&mut self.dits_in_a_row);
+        let has_dahs = mem::take(&mut self.has_dahs);
+        if dits >= ERROR_DITS {
+            // Dahs before the dits belong to a letter that was given up. If it
+            // began a new word, then that is all there is to erase.
+            let erases_word = self.in_word || !has_dahs;
+            self.in_word = false;
+            return erases_word.then_some(Decoded::EraseWord);
+        }
         self.in_word = true;
-        let pattern = std::mem::take(&mut self.pattern);
         let letter = TABLE.iter().find(|(p, _)| *p == pattern);
-        Some(letter.map_or(char::REPLACEMENT_CHARACTER, |(_, c)| *c))
+        let letter = letter.map_or(char::REPLACEMENT_CHARACTER, |(_, c)| *c);
+        Some(Decoded::Text(letter.into()))
     }
 }
 
@@ -195,7 +251,11 @@ mod tests {
 
     fn decode(symbols: &[Symbol]) -> String {
         let mut decoder = Decoder::default();
-        symbols.iter().filter_map(|s| decoder.push(*s)).collect()
+        let mut text = String::new();
+        for decoded in symbols.iter().filter_map(|s| decoder.push(*s)) {
+            decoded.apply(&mut text);
+        }
+        text
     }
 
     #[test]
@@ -219,7 +279,7 @@ mod tests {
     #[test]
     fn unknown_patterns_decode_to_a_replacement_character() {
         assert_eq!(
-            decode(&[Dit; 8].into_iter().chain([LetterGap]).collect::<Vec<_>>()),
+            decode(&[Dit; 7].into_iter().chain([LetterGap]).collect::<Vec<_>>()),
             "\u{fffd}"
         );
     }
@@ -247,5 +307,63 @@ mod tests {
         let k: Vec<_> = symbols('K').collect();
         assert_eq!(k, [Symbol::Dah, Symbol::Dit, Symbol::Dah]);
         assert_eq!(symbols('*').count(), 0);
+    }
+
+    /// Keys patterns separated by spaces, or by slashes between words.
+    fn transcribe(code: &str) -> String {
+        let mut decoder = Decoder::default();
+        let mut text = String::new();
+        let mut push = |symbol| {
+            if let Some(decoded) = decoder.push(symbol) {
+                decoded.apply(&mut text);
+            }
+        };
+        for mark in code.chars() {
+            match mark {
+                '.' => push(Symbol::Dit),
+                '-' => push(Symbol::Dah),
+                ' ' => push(Symbol::LetterGap),
+                _ => {
+                    push(Symbol::LetterGap);
+                    push(Symbol::WordGap);
+                }
+            }
+        }
+        text
+    }
+
+    #[test]
+    fn eight_dits_erase_the_last_word() {
+        assert_eq!(transcribe(".- -/-. . ........ "), "AT ");
+        assert_eq!(transcribe(".- -/-. ./........ "), "AT ", "after the word");
+        assert_eq!(transcribe(".- -/-. ........ -- . "), "AT ME");
+        assert_eq!(transcribe(".- -/-. ......../-- "), "AT M", "no extra space");
+        assert_eq!(transcribe(".- -/-. ........ ........ "), "", "twice");
+        assert_eq!(transcribe("........ "), "", "nothing to erase");
+    }
+
+    #[test]
+    fn more_dits_erase_only_once() {
+        assert_eq!(transcribe(".- -/-. ........... "), "AT ");
+        assert_eq!(
+            transcribe(".- -/-. ....... "),
+            "AT N\u{fffd}",
+            "seven are too few"
+        );
+        assert_eq!(
+            transcribe(".- -/-. ........- "),
+            "AT N\u{fffd}",
+            "not only dits"
+        );
+    }
+
+    #[test]
+    fn eight_dits_erase_an_unfinished_letter() {
+        assert_eq!(transcribe(".- -/-. -........ "), "AT ", "in a word");
+        assert_eq!(
+            transcribe(".- -/-........ "),
+            "AT ",
+            "at the start of a word"
+        );
     }
 }

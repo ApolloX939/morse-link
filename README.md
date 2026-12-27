@@ -12,6 +12,8 @@ code too. They reach each other through a small relay server written in Rust.
   (Phone only.)
 - **Two ways to key.** Use one big button (short press for a dit, long press for
   a dah), or separate dit and dah buttons. You hear a beep as you key.
+- **Fix mistakes.** Backspace, or **Erase word**, sends the standard signal of 8
+  dits, which erases your last word for everyone. You can also key it by hand.
 - **Received code** plays as a tone. Phones can also vibrate or use the
   flashlight.
 - **Training,** with no server needed:
@@ -111,6 +113,7 @@ Use the on-screen keys, or the keyboard:
 |---|---|
 | 1 key | Hold Space: short for a dit, long for a dah |
 | 2 keys | Z for a dit, X for a dah |
+| Both | Backspace to erase your last word |
 
 Your settings and training progress are kept in
 `%APPDATA%\apollox939\Morse Link\data` on Windows, and `~/.local/share/morselink`

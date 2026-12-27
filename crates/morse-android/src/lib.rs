@@ -183,6 +183,10 @@ impl Keyer {
         lock(&self.0).tap_dah();
     }
 
+    pub fn correct(&self) {
+        lock(&self.0).correct();
+    }
+
     pub fn poll(&self, now: u64) -> Option<Symbol> {
         lock(&self.0).poll(now)
     }
@@ -190,6 +194,20 @@ impl Keyer {
     pub fn reset(&self) {
         lock(&self.0).reset();
     }
+}
+
+/// See [`morse::Decoded`].
+#[derive(uniffi::Enum)]
+pub enum Decoded {
+    Text { text: String },
+    EraseWord,
+}
+
+/// Removes the last word and any space after it.
+#[uniffi::export]
+pub fn erase_word(mut text: String) -> String {
+    morse::erase_word(&mut text);
+    text
 }
 
 /// See [`morse::Decoder`].
@@ -203,8 +221,11 @@ impl Decoder {
         Self::default()
     }
 
-    pub fn push(&self, symbol: Symbol) -> Option<String> {
-        lock(&self.0).push(symbol)
+    pub fn push(&self, symbol: Symbol) -> Option<Decoded> {
+        lock(&self.0).push(symbol).map(|decoded| match decoded {
+            morse::Decoded::Text(text) => Decoded::Text { text },
+            morse::Decoded::EraseWord => Decoded::EraseWord,
+        })
     }
 }
 

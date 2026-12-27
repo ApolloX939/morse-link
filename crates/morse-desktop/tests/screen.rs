@@ -96,6 +96,59 @@ fn z_and_x_key_dits_and_dahs() {
     assert_eq!(heard(&app), "N T");
 }
 
+/// Keys T, which takes effect within 2 seconds.
+fn key_t(app: &mut Harness<'_, App>) {
+    app.key_down(Key::Space);
+    app.run();
+    wait(app, 300);
+    app.key_up(Key::Space);
+    app.run();
+    wait(app, 2_000);
+}
+
+#[test]
+fn backspace_and_the_button_erase_a_word() {
+    let mut app = open();
+    key_t(&mut app);
+    key_t(&mut app);
+    assert_eq!(heard(&app), "T T");
+    app.key_press(Key::Backspace);
+    app.run();
+    wait(&mut app, 3_000);
+    assert_eq!(heard(&app), "T");
+    click(&mut app, "Erase word");
+    wait(&mut app, 3_000);
+    assert_eq!(heard(&app), "");
+}
+
+#[test]
+fn backspace_edits_text_while_typing() {
+    let mut app = open();
+    key_t(&mut app);
+    app.get_by_label("Callsign").focus();
+    app.run();
+    app.get_by_label("Callsign").type_text("AB");
+    app.run();
+    app.key_press(Key::Backspace);
+    app.run();
+    wait(&mut app, 3_000);
+    assert_eq!(app.state().station.settings().callsign, "A");
+    assert_eq!(heard(&app), "T");
+}
+
+#[test]
+fn backspace_does_not_spoil_a_sending_exercise() {
+    let mut app = open();
+    click(&mut app, "Train");
+    click(&mut app, "Send");
+    click(&mut app, "Start");
+    app.key_press(Key::Backspace);
+    app.run();
+    wait(&mut app, 6_000);
+    assert_eq!(app.state().station.training.phase(), Phase::Sending);
+    assert!(app.state().station.training.report().is_none());
+}
+
 #[test]
 fn typing_does_not_key() {
     let mut app = open();

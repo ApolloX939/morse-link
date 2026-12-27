@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 
-use crate::morse::{Symbol, classify_press, classify_silence, unit_ms};
+use crate::morse::{ERROR_DITS, Symbol, classify_press, classify_silence, unit_ms};
 
 /// Two-button taps that can wait to be sent. Extra taps are ignored.
 const MAX_QUEUED: usize = 64;
@@ -14,6 +14,7 @@ const MAX_QUEUED: usize = 64;
 pub struct Keyer {
     unit_ms: u32,
     pressed_at: Option<u64>,
+    /// A letter gap here holds back what follows until the letter has ended.
     queue: VecDeque<Symbol>,
     /// When the last dit or dah ended, which may be in the future.
     silent_since: u64,
@@ -59,18 +60,34 @@ impl Keyer {
         self.enqueue(Symbol::Dah);
     }
 
+    /// Queues the signal for a mistake, which erases the last word. It is
+    /// kept apart from the letters around it.
+    pub fn correct(&mut self) {
+        let signal = [Symbol::Dit; ERROR_DITS as usize];
+        if self.queue.len() + signal.len() + 2 <= MAX_QUEUED {
+            self.queue.push_back(Symbol::LetterGap);
+            self.queue.extend(signal);
+            self.queue.push_back(Symbol::LetterGap);
+        }
+    }
+
     /// The next queued symbol, once the previous one has finished, or the gap
     /// that the current silence has grown into.
     pub fn poll(&mut self, now: u64) -> Option<Symbol> {
         if self.pressed_at.is_some() {
             return None;
         }
+        let in_letter = matches!(self.last, Some(Symbol::Dit | Symbol::Dah));
+        let letter_ends = self.silent_since + u64::from(self.unit_ms) * 3;
+        if !in_letter && now >= letter_ends {
+            self.queue.pop_front_if(|s| *s == Symbol::LetterGap);
+        }
         let next_start = match self.last {
             Some(Symbol::Dit | Symbol::Dah) => self.silent_since + u64::from(self.unit_ms),
             _ => self.silent_since,
         };
         if now >= next_start
-            && let Some(symbol) = self.queue.pop_front()
+            && let Some(symbol) = self.queue.pop_front_if(|s| *s != Symbol::LetterGap)
         {
             self.silent_since = now + u64::from(symbol.on_ms(self.unit_ms));
             self.last = Some(symbol);
@@ -225,5 +242,58 @@ mod tests {
         keyer.reset();
         assert_eq!(keyer.release(1100), None);
         assert_eq!(run(&mut keyer, 1100, 5000), []);
+    }
+
+    /// Polls until `end` and returns what was keyed, and when.
+    fn run_timed(keyer: &mut Keyer, start: u64, end: u64) -> Vec<(u64, Symbol)> {
+        (start..end)
+            .filter_map(|now| keyer.poll(now).map(|symbol| (now, symbol)))
+            .collect()
+    }
+
+    #[test]
+    fn a_correction_is_eight_dits_on_their_own() {
+        let mut keyer = Keyer::new(12);
+        keyer.tap_dah();
+        keyer.correct();
+        keyer.tap_dit();
+        let keyed = run_timed(&mut keyer, 1_000, 6_000);
+        let symbols: Vec<_> = keyed.iter().map(|(_, symbol)| *symbol).collect();
+        let mut expected = vec![Symbol::Dah, Symbol::LetterGap];
+        expected.extend([Symbol::Dit; 8]);
+        expected.extend([
+            Symbol::LetterGap,
+            Symbol::Dit,
+            Symbol::LetterGap,
+            Symbol::WordGap,
+        ]);
+        assert_eq!(symbols, expected);
+        // The dah ends at 1300, and a letter gap is 300 long.
+        assert_eq!(keyed[2].0, 1_600);
+        assert_eq!(keyed[3].0, 1_800);
+    }
+
+    #[test]
+    fn a_correction_starts_right_away_after_silence() {
+        let mut keyer = Keyer::new(12);
+        keyer.correct();
+        assert_eq!(keyer.poll(1_000), Some(Symbol::Dit));
+
+        let mut keyer = Keyer::new(12);
+        keyer.tap_dah();
+        run_timed(&mut keyer, 1_000, 5_000);
+        keyer.correct();
+        assert_eq!(keyer.poll(5_000), Some(Symbol::Dit));
+    }
+
+    #[test]
+    fn a_correction_is_never_cut_short() {
+        let mut keyer = Keyer::new(40);
+        for _ in 0..MAX_QUEUED - 3 {
+            keyer.tap_dah();
+        }
+        keyer.correct();
+        let keyed = run_timed(&mut keyer, 1_000, 60_000);
+        assert!(keyed.iter().all(|(_, symbol)| *symbol != Symbol::Dit));
     }
 }

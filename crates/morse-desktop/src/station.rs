@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::mem;
 
 use morse_core::keyer::Keyer;
-use morse_core::morse::{Decoder, Symbol};
+use morse_core::morse::{Decoded, Decoder, Symbol};
 use morse_core::protocol::{ClientMessage, ServerMessage};
 use morse_core::training::{Mode, Press, Spacing};
 
@@ -211,6 +211,11 @@ impl Station {
         }
     }
 
+    /// Sends the signal for a mistake, which erases the last word for everyone.
+    pub fn erase_word(&mut self) {
+        self.keyer.correct();
+    }
+
     pub fn start(&mut self, mode: Mode, now: u64) {
         self.training.start(mode, now);
     }
@@ -269,8 +274,8 @@ impl Station {
             let unit_ms = self.keyer.unit_ms();
             relay.send(ClientMessage::Signal { symbol, unit_ms });
         }
-        if let Some(text) = self.my_decoder.push(symbol) {
-            self.append(None, &text);
+        if let Some(decoded) = self.my_decoder.push(symbol) {
+            self.show(None, &decoded);
         }
     }
 
@@ -304,11 +309,26 @@ impl Station {
                     self.playback.add(symbol, unit_ms);
                 }
                 let decoder = self.peer_decoders.entry(from.clone()).or_default();
-                if let Some(text) = decoder.push(symbol) {
-                    self.append(Some(from), &text);
+                if let Some(decoded) = decoder.push(symbol) {
+                    self.show(Some(from), &decoded);
                 }
             }
             Event::Message(ServerMessage::Error { .. }) => {}
+        }
+    }
+
+    fn show(&mut self, from: Option<String>, decoded: &Decoded) {
+        match decoded {
+            Decoded::Text(text) => self.append(from, text),
+            Decoded::EraseWord => {
+                // Others may have sent something since.
+                if let Some(i) = self.lines.iter().rposition(|l| l.from == from) {
+                    decoded.apply(&mut self.lines[i].text);
+                    if self.lines[i].text.is_empty() {
+                        self.lines.remove(i);
+                    }
+                }
+            }
         }
     }
 
@@ -476,5 +496,47 @@ mod tests {
         assert_eq!(station.peers(), ["A", "B"]);
         station.receive(Event::Link(Link::Connecting));
         assert!(station.peers().is_empty());
+    }
+
+    fn spell(station: &mut Station, from: &str, code: &str) {
+        for mark in code.chars() {
+            let symbol = match mark {
+                '.' => Symbol::Dit,
+                '-' => Symbol::Dah,
+                ' ' => Symbol::LetterGap,
+                _ => Symbol::WordGap,
+            };
+            station.receive(signal(from, symbol));
+        }
+    }
+
+    #[test]
+    fn a_correction_erases_only_the_senders_last_word() {
+        let (mut station, _) = station();
+        spell(&mut station, "A", ".- /- ");
+        spell(&mut station, "B", "-. ");
+        spell(&mut station, "A", "........ ");
+        let texts = |station: &Station| -> Vec<String> {
+            station.lines().iter().map(|l| l.text.clone()).collect()
+        };
+        assert_eq!(texts(&station), ["A ", "N"]);
+        spell(&mut station, "A", "........ ");
+        assert_eq!(texts(&station), ["N"]);
+        spell(&mut station, "C", "........ ");
+        assert_eq!(texts(&station), ["N"]);
+    }
+
+    #[test]
+    fn erasing_is_sent_as_eight_dits() {
+        let (mut station, heard) = station();
+        station.hold(true, 1_000);
+        station.hold(false, 1_300);
+        run(&mut station, 1_300, 3_000);
+        assert_eq!(station.lines()[0].text, "T ");
+        heard.lock().unwrap().clear();
+        station.erase_word();
+        run(&mut station, 3_000, 6_000);
+        assert!(station.lines().is_empty());
+        assert_eq!(heard.lock().unwrap().len(), 16);
     }
 }

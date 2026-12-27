@@ -1,6 +1,6 @@
 //! Talking to others in a channel.
 
-use eframe::egui::{Checkbox, RichText, ScrollArea, TextEdit, Ui};
+use eframe::egui::{Align, Checkbox, Layout, RichText, ScrollArea, TextEdit, Ui};
 use morse_core::protocol::MAX_NAME_CHARS;
 
 use super::style::{self, AMBER};
@@ -24,8 +24,10 @@ pub fn show(ui: &mut Ui, station: &mut Station, settings: &mut Settings) {
     }
     ui.separator();
 
+    let button_height = ui.spacing().interact_size.y + ui.spacing().item_spacing.y;
     ScrollArea::vertical()
         .id_salt("messages")
+        .max_height(ui.available_height() - button_height)
         .auto_shrink(false)
         .stick_to_bottom(true)
         .show(ui, |ui| {
@@ -38,6 +40,13 @@ pub fn show(ui: &mut Ui, station: &mut Station, settings: &mut Settings) {
                 ui.label(RichText::new(&line.text).size(18.0));
             }
         });
+    ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+        let button = ui.button("Erase word");
+        let hint = "Sends 8 dits, which erases your last word for everyone (Backspace)";
+        if button.on_hover_text(hint).clicked() {
+            station.erase_word();
+        }
+    });
 }
 
 fn status(station: &Station) -> String {

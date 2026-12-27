@@ -31,6 +31,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -94,6 +95,9 @@ fun MorseScreen(model: MorseViewModel, onNetworkChange: (Boolean) -> Unit) {
                     Switches(model, onNetworkChange)
                     if (!model.networkOn) ConnectionFields(model)
                     Messages(model, Modifier.weight(1f))
+                    TextButton(model::eraseWord, Modifier.align(Alignment.End)) {
+                        Text("Erase word")
+                    }
                     OutputOptions(model, "Play received code as")
                     KeyerOptions(model)
                     // The keyboard needs the space, and nobody keys while typing.

@@ -26,7 +26,7 @@ fn main() -> eframe::Result {
             .with_title("Morse Link")
             .with_app_id("morse-link")
             .with_inner_size([480.0, 760.0])
-            .with_min_inner_size([420.0, 560.0])
+            .with_min_inner_size([420.0, 600.0])
             .with_icon(icon),
         ..Default::default()
     };
