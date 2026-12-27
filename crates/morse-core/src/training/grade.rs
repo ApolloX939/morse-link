@@ -1,6 +1,6 @@
 //! Compares what was sent with what was typed.
 
-use super::KOCH;
+use super::{KOCH, PASS};
 
 /// One character sent, typed, or both.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,6 +33,11 @@ impl Grade {
     /// The share of sent characters that were typed correctly.
     pub fn accuracy(&self) -> f64 {
         f64::from(self.correct) / f64::from(self.sent.max(1))
+    }
+
+    /// Whether this is good enough to learn the next character.
+    pub fn passed(&self) -> bool {
+        self.accuracy() >= PASS
     }
 }
 

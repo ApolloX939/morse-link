@@ -41,6 +41,14 @@ pub enum ServerMessage {
 }
 
 impl ClientMessage {
+    /// Applies the server's rules for names up front.
+    pub fn join(callsign: &str, channel: &str) -> Result<Self, String> {
+        Ok(Self::Join {
+            callsign: clean_name("callsign", callsign)?,
+            channel: clean_name("channel", channel)?,
+        })
+    }
+
     pub fn to_json(&self) -> String {
         to_json(self)
     }
@@ -48,10 +56,7 @@ impl ClientMessage {
     /// Parses and validates a message, so the server can trust the result.
     pub fn from_json(json: &str) -> Result<Self, String> {
         match serde_json::from_str(json).map_err(|e| e.to_string())? {
-            Self::Join { callsign, channel } => Ok(Self::Join {
-                callsign: clean_name("callsign", &callsign)?,
-                channel: clean_name("channel", &channel)?,
-            }),
+            Self::Join { callsign, channel } => Self::join(&callsign, &channel),
             Self::Signal { unit_ms: unit, .. }
                 if !(unit_ms(MAX_WPM)..=unit_ms(MIN_WPM)).contains(&unit) =>
             {

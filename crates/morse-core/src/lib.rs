@@ -1,4 +1,4 @@
-//! Morse logic shared by the relay server and the Android app.
+//! Morse logic shared by the relay server and the apps.
 
 pub mod keyer;
 pub mod morse;

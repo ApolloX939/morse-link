@@ -89,8 +89,7 @@ pub fn off_ms(symbol: Symbol, unit_ms: u32) -> u32 {
 /// Builds a join message, applying the server's rules for names up front.
 #[uniffi::export]
 pub fn join_message(callsign: String, channel: String) -> Result<String, ProtocolException> {
-    let json = ClientMessage::Join { callsign, channel }.to_json();
-    Ok(ClientMessage::from_json(&json)?.to_json())
+    Ok(ClientMessage::join(&callsign, &channel)?.to_json())
 }
 
 #[uniffi::export]

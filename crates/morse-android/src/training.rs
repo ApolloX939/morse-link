@@ -4,7 +4,7 @@
 use std::sync::Mutex;
 
 use morse_core::morse::{self, Symbol};
-use morse_core::training::{self, KOCH, Mode, Press, Progress, SendReport, Session, Spacing};
+use morse_core::training::{KOCH, Mode, Press, Progress, SendReport, Session, Spacing};
 
 use crate::{ProtocolException, lock};
 
@@ -55,7 +55,7 @@ pub struct SendReport {
     pub tips: Vec<String>,
 }
 
-/// See [`training::Mark`].
+/// See [`morse_core::training::Mark`].
 #[derive(uniffi::Record)]
 pub struct Mark {
     pub sent: Option<String>,
@@ -63,7 +63,7 @@ pub struct Mark {
     pub word: u32,
 }
 
-/// See [`training::Grade`].
+/// See [`morse_core::training::Grade`].
 #[derive(uniffi::Record)]
 pub struct Grade {
     pub marks: Vec<Mark>,
@@ -106,19 +106,8 @@ pub fn spacing(character_wpm: u32, overall_wpm: u32) -> Spacing {
 /// The dits and dahs of the first character in `text`.
 #[uniffi::export]
 pub fn symbols_of(text: &str) -> Vec<Symbol> {
-    let pattern = text
-        .chars()
-        .next()
-        .and_then(morse::pattern)
-        .unwrap_or_default();
-    let symbol = |mark| {
-        if mark == '.' {
-            Symbol::Dit
-        } else {
-            Symbol::Dah
-        }
-    };
-    pattern.chars().map(symbol).collect()
+    let first = text.chars().next();
+    first.map_or_else(Vec::new, |c| morse::symbols(c).collect())
 }
 
 /// A learner's progress, and everything that depends on it.
@@ -182,7 +171,7 @@ impl Trainer {
             extra: grade.extra,
             words: grade.words,
             perfect_words: grade.perfect_words,
-            passed: grade.accuracy() >= training::PASS,
+            passed: grade.passed(),
             marks: grade
                 .marks
                 .iter()
@@ -204,20 +193,7 @@ impl Trainer {
     }
 
     pub fn finish_drill(&self, sent: u32, correct: u32, reaction_ms: Option<u32>, at: u64) {
-        let mut progress = lock(&self.0);
-        let known = progress.known().len() as u32;
-        let score = (100.0 * f64::from(correct) / f64::from(sent.max(1))).round() as u32;
-        let mode = Mode::Drill;
-        progress.add_session(Session {
-            at,
-            mode,
-            known,
-            sent,
-            correct,
-            score,
-            wpm: 0.0,
-            reaction_ms,
-        });
+        lock(&self.0).finish_drill(sent, correct, reaction_ms, at);
     }
 
     pub fn finish_sending(
@@ -227,21 +203,7 @@ impl Trainer {
         target: &str,
         at: u64,
     ) -> SendReport {
-        let report = training::analyze(&presses, unit_ms, target);
-        let grade = training::grade(target, &report.text);
-        let mut progress = lock(&self.0);
-        let known = progress.known().len() as u32;
-        progress.add_session(Session {
-            at,
-            mode: Mode::Send,
-            known,
-            sent: grade.sent,
-            correct: grade.correct,
-            score: report.timing,
-            wpm: report.wpm,
-            reaction_ms: None,
-        });
-        report
+        lock(&self.0).finish_sending(&presses, unit_ms, target, at)
     }
 
     /// Finished sessions, oldest first.
@@ -251,17 +213,14 @@ impl Trainer {
 
     /// Every character practiced so far, in the order taught.
     pub fn characters(&self) -> Vec<CharacterReport> {
-        let progress = lock(&self.0);
-        KOCH.chars()
-            .filter_map(|c| {
-                let stats = progress.chars.get(&c)?;
-                Some(CharacterReport {
-                    character: c.to_string(),
-                    sent: stats.sent,
-                    correct: stats.correct,
-                    recent: (stats.recent_accuracy() * 100.0).round() as u32,
-                    reaction_ms: stats.reaction_ms(),
-                })
+        lock(&self.0)
+            .practiced()
+            .map(|(c, stats)| CharacterReport {
+                character: c.to_string(),
+                sent: stats.sent,
+                correct: stats.correct,
+                recent: (stats.recent_accuracy() * 100.0).round() as u32,
+                reaction_ms: stats.reaction_ms(),
             })
             .collect()
     }

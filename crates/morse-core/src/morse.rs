@@ -69,6 +69,15 @@ pub fn pattern(character: char) -> Option<&'static str> {
     TABLE.iter().find(|(_, c)| *c == character).map(|(p, _)| *p)
 }
 
+/// The dits and dahs of a character, or nothing if it has none.
+pub fn symbols(character: char) -> impl Iterator<Item = Symbol> {
+    let marks = pattern(character).unwrap_or_default().chars();
+    marks.map(|mark| match mark {
+        '.' => Symbol::Dit,
+        _ => Symbol::Dah,
+    })
+}
+
 /// Turns a stream of symbols into text, one letter at a time.
 #[derive(Debug, Default)]
 pub struct Decoder {
@@ -231,5 +240,12 @@ mod tests {
         patterns.dedup();
         assert_eq!(patterns.len(), TABLE.len());
         assert!(TABLE.iter().all(|(p, _)| p.len() <= MAX_PATTERN));
+    }
+
+    #[test]
+    fn gives_the_symbols_of_a_character() {
+        let k: Vec<_> = symbols('K').collect();
+        assert_eq!(k, [Symbol::Dah, Symbol::Dit, Symbol::Dah]);
+        assert_eq!(symbols('*').count(), 0);
     }
 }

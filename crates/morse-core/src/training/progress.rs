@@ -6,7 +6,7 @@ use rand::Rng;
 use rand::seq::IndexedRandom;
 use serde::{Deserialize, Serialize};
 
-use super::{Grade, KOCH, grade, words};
+use super::{Grade, KOCH, Press, SendReport, analyze, grade, words};
 
 /// Answers remembered per character, for judging recent accuracy.
 const MAX_RECENT: usize = 30;
@@ -198,6 +198,50 @@ impl Progress {
             reaction_ms: None,
         });
         grade
+    }
+
+    /// Remembers a drill, whose answers were already noted with `record`.
+    pub fn finish_drill(&mut self, sent: u32, correct: u32, reaction_ms: Option<u32>, at: u64) {
+        let share = f64::from(correct) / f64::from(sent.max(1));
+        self.add_session(Session {
+            at,
+            mode: Mode::Drill,
+            known: self.known as u32,
+            sent,
+            correct,
+            score: (share * 100.0).round() as u32,
+            wpm: 0.0,
+            reaction_ms,
+        });
+    }
+
+    /// Judges an attempt at sending `target` and remembers how it went.
+    pub fn finish_sending(
+        &mut self,
+        presses: &[Press],
+        unit_ms: u32,
+        target: &str,
+        at: u64,
+    ) -> SendReport {
+        let report = analyze(presses, unit_ms, target);
+        let grade = grade(target, &report.text);
+        self.add_session(Session {
+            at,
+            mode: Mode::Send,
+            known: self.known as u32,
+            sent: grade.sent,
+            correct: grade.correct,
+            score: report.timing,
+            wpm: report.wpm,
+            reaction_ms: None,
+        });
+        report
+    }
+
+    /// Every character practiced so far, in the order taught.
+    pub fn practiced(&self) -> impl Iterator<Item = (char, &CharStats)> {
+        KOCH.chars()
+            .filter_map(|c| self.chars.get(&c).map(|stats| (c, stats)))
     }
 
     pub fn add_session(&mut self, session: Session) {
@@ -397,5 +441,30 @@ mod tests {
         assert_eq!(progress.sessions[0].at, 5);
         let stats = &progress.chars[&'K'];
         assert!(stats.recent.len() <= MAX_RECENT);
+    }
+
+    #[test]
+    fn remembers_drills_and_sending() {
+        let mut progress = Progress::default();
+        progress.finish_drill(3, 2, Some(900), 7);
+        let presses = [Press { down: 0, up: 100 }];
+        let report = progress.finish_sending(&presses, 100, "E", 8);
+        assert_eq!(report.text, "E");
+
+        let [drill, send] = &progress.sessions[..] else {
+            panic!("expected two sessions");
+        };
+        assert_eq!((drill.mode, drill.score, drill.at), (Mode::Drill, 67, 7));
+        assert_eq!((send.mode, send.correct, send.at), (Mode::Send, 1, 8));
+    }
+
+    #[test]
+    fn lists_practiced_characters_in_the_order_taught() {
+        let mut progress = Progress::default();
+        for c in ['A', 'M', 'K'] {
+            progress.record(c, Some(c), None);
+        }
+        let order: String = progress.practiced().map(|(c, _)| c).collect();
+        assert_eq!(order, "KMA");
     }
 }
