@@ -105,6 +105,26 @@ reached the right server. Know the limits:
 - Code is sent as you key it, so someone watching the network can see the timing
   of your keying even though they can't read the messages.
 
+## Releases
+
+Publishing a release on GitHub builds these files and attaches them to it a few
+minutes later:
+
+- the signed Android app
+- the server for Linux (x86_64, any distribution)
+- the server for Windows (x86_64)
+
+Name the release's tag like `v1.2.3`. Each version must be higher than the last,
+or phones won't install it as an update. On Linux, run `chmod +x` on the server
+after downloading it.
+
+The app is built with the `server.pub` in this repository, so it connects only to
+that server. To use your own server, build the app yourself, or fork this
+repository and change `server.pub`. To sign releases in a fork, add two Actions
+secrets: `RELEASE_KEY_BASE64`, a Base64-encoded keystore holding a key named
+`release`, and `RELEASE_KEY_PASSWORD`, the password of both the keystore and the
+key.
+
 ## Tests
 
 ```

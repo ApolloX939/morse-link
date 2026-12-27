@@ -1,3 +1,4 @@
+import java.util.Properties
 import javax.inject.Inject
 import org.gradle.process.ExecOperations
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
@@ -10,6 +11,17 @@ plugins {
 val rustRoot = rootProject.layout.projectDirectory.dir("..")
 val ndk = "28.2.13676358"
 
+val appVersion = providers.gradleProperty("appVersion").getOrElse("0.1.0")
+
+/** Android installs an update only if this number has not gone down. */
+val appVersionCode = Regex("""(\d+)\.(\d{1,2})\.(\d{1,2})""").matchEntire(appVersion)
+    ?.destructured
+    ?.let { (major, minor, patch) -> major.toInt() * 10_000 + minor.toInt() * 100 + patch.toInt() }
+    ?: error("The version must look like 1.2.3, with at most two digits after each dot: $appVersion")
+
+// Neither file is in Git. Without them, release builds are left unsigned.
+val signingFile = rootProject.file("release.properties")
+
 android {
     namespace = "io.github.apollox939.morselink"
     compileSdk = 37
@@ -19,9 +31,20 @@ android {
         applicationId = "io.github.apollox939.morselink"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = appVersionCode
+        versionName = appVersion
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+    }
+    if (signingFile.exists()) {
+        val secret = Properties().apply { signingFile.inputStream().use(::load) }
+            .getProperty("password")
+        val releaseKey = signingConfigs.create("release") {
+            storeFile = rootProject.file("release.jks")
+            storePassword = secret
+            keyAlias = "release"
+            keyPassword = secret
+        }
+        buildTypes.getByName("release") { signingConfig = releaseKey }
     }
     buildFeatures { compose = true }
     compileOptions {

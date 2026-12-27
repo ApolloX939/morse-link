@@ -1,0 +1,72 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ github.event.release.tag_name }}
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  server:
+    name: Server (${{ matrix.name }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # musl puts everything in one file that runs on any distribution.
+          - { name: linux-x86_64, runner: ubuntu-24.04, target: x86_64-unknown-linux-musl, suffix: "" }
+          - { name: windows-x86_64, runner: windows-2025, target: x86_64-pc-windows-msvc, suffix: .exe }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        env:
+          # Without this, Windows needs the Visual C++ runtime installed.
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
+          cargo +stable build --locked --release -p morse-server --target ${{ matrix.target }}
+      - name: Attach to the release
+        run: |
+          file="morse-server-$TAG-${{ matrix.name }}${{ matrix.suffix }}"
+          cp "target/${{ matrix.target }}/release/morse-server${{ matrix.suffix }}" "$file"
+          gh release upload "$TAG" "$file" --clobber
+
+  app:
+    name: Android app
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install build tools
+        run: |
+          rustup toolchain install stable --profile minimal \
+            --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+          rustup default stable
+          cargo install cargo-ndk --version 4.1.2 --locked
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-37.0" "ndk;28.2.13676358"
+      - name: Build
+        working-directory: android
+        env:
+          KEY: ${{ secrets.RELEASE_KEY_BASE64 }}
+          PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          base64 -d <<< "$KEY" > release.jks
+          echo "password=$PASSWORD" > release.properties
+          export JAVA_HOME="$JAVA_HOME_25_X64"
+          ./gradlew assembleRelease -PappVersion="${TAG#v}"
+      - name: Attach to the release
+        run: |
+          file="morse-link-$TAG.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$file"
+          gh release upload "$TAG" "$file" --clobber
