@@ -314,3 +314,17 @@ async fn a_message_that_cannot_be_decrypted_ends_the_connection() {
     assert!(matches!(a.next().await, Some(ServerMessage::Error { .. })));
     assert_eq!(a.next().await, None);
 }
+
+/// Hanging up right away would make the phone's next message, such as an answer
+/// to a ping, reset the connection and discard the reason.
+#[tokio::test]
+async fn the_reason_survives_if_the_phone_is_still_sending() {
+    let server = start(Timing::default()).await;
+    let (mut a, _) = Phone::join(&server, "A", "lobby").await;
+    a.send_text("garbage").await;
+    for _ in 0..3 {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        a.send_text("more").await;
+    }
+    assert!(matches!(a.next().await, Some(ServerMessage::Error { .. })));
+}

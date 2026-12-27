@@ -71,7 +71,10 @@ async fn connect(State(app): State<App>, upgrade: WebSocketUpgrade) -> Response 
                 // The phone may already be gone, so failing to tell it is fine.
                 let _ = timeout(patience, async {
                     phone.send(&ServerMessage::Error { reason }).await?;
-                    phone.socket.send(Message::Close(None)).await.ok()
+                    phone.socket.send(Message::Close(None)).await.ok()?;
+                    // Hanging up with messages unread could discard the reason.
+                    while let Some(Ok(_)) = phone.socket.recv().await {}
+                    Some(())
                 })
                 .await;
             }
