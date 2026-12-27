@@ -1,2 +1,4 @@
 /target
 *.log
+# The private key. Only server.pub is safe to share.
+*.key

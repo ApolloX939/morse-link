@@ -13,6 +13,7 @@ import io.github.apollox939.morselink.core.Keyer
 import io.github.apollox939.morselink.core.ProtocolException
 import io.github.apollox939.morselink.core.ServerMessage
 import io.github.apollox939.morselink.core.Symbol
+import io.github.apollox939.morselink.core.builtInServerKey
 import io.github.apollox939.morselink.core.maxWpm
 import io.github.apollox939.morselink.core.minWpm
 import io.github.apollox939.morselink.core.onMs
@@ -57,7 +58,7 @@ class MorseViewModel(application: Application) : AndroidViewModel(application) {
     private val keyer = Keyer(settings.wpm.toUInt())
     private val myDecoder = Decoder()
     private val peerDecoders = mutableMapOf<String, Decoder>()
-    private val client = RelayClient(onMessage = ::receive)
+    private val client = RelayClient(builtInServerKey(), onMessage = ::receive)
     private var playback: Playback? = null
     private var keying: Job? = null
     private var network: Job? = null

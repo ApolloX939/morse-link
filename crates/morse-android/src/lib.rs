@@ -3,9 +3,13 @@
 use std::sync::{Mutex, MutexGuard};
 
 use morse_core::protocol::{ClientMessage, ServerMessage};
+use morse_core::secure::{self, PublicKey, SecureError};
 use morse_core::{keyer, morse, morse::Symbol};
 
 uniffi::setup_scaffolding!();
+
+/// The public key of the server this app is built for.
+const SERVER_KEY: &str = include_str!("../../../server.pub");
 
 #[uniffi::remote(Enum)]
 pub enum Symbol {
@@ -49,6 +53,17 @@ impl From<String> for ProtocolException {
     }
 }
 
+impl From<SecureError> for ProtocolException {
+    fn from(error: SecureError) -> Self {
+        error.to_string().into()
+    }
+}
+
+#[uniffi::export]
+pub fn built_in_server_key() -> String {
+    SERVER_KEY.trim().to_owned()
+}
+
 #[uniffi::export]
 pub fn min_wpm() -> u32 {
     morse::MIN_WPM
@@ -84,6 +99,52 @@ pub fn signal_message(symbol: Symbol, unit_ms: u32) -> String {
 #[uniffi::export]
 pub fn parse_server_message(json: &str) -> Result<ServerMessage, ProtocolException> {
     Ok(ServerMessage::from_json(json)?)
+}
+
+/// See [`secure::Handshake`].
+#[derive(uniffi::Object)]
+pub struct Handshake {
+    hello: Vec<u8>,
+    /// Empty once finished.
+    state: Mutex<Option<secure::Handshake>>,
+}
+
+#[uniffi::export]
+impl Handshake {
+    #[uniffi::constructor]
+    pub fn new(server_key: &str) -> Result<Self, ProtocolException> {
+        let (state, hello) = secure::Handshake::start(&PublicKey::from_hex(server_key)?)?;
+        let state = Mutex::new(Some(state));
+        Ok(Self { hello, state })
+    }
+
+    /// The first message to send to the server.
+    pub fn hello(&self) -> Vec<u8> {
+        self.hello.clone()
+    }
+
+    /// Takes the server's reply. Works only once.
+    pub fn finish(&self, reply: Vec<u8>) -> Result<SecureChannel, ProtocolException> {
+        let state = lock(&self.state)
+            .take()
+            .ok_or(SecureError::HandshakeFailed)?;
+        Ok(SecureChannel(Mutex::new(state.finish(&reply)?)))
+    }
+}
+
+/// See [`secure::SecureChannel`].
+#[derive(uniffi::Object)]
+pub struct SecureChannel(Mutex<secure::SecureChannel>);
+
+#[uniffi::export]
+impl SecureChannel {
+    pub fn encrypt(&self, text: &str) -> Result<Vec<u8>, ProtocolException> {
+        Ok(lock(&self.0).encrypt(text)?)
+    }
+
+    pub fn decrypt(&self, sealed: Vec<u8>) -> Result<String, ProtocolException> {
+        Ok(lock(&self.0).decrypt(&sealed)?)
+    }
 }
 
 /// See [`keyer::Keyer`].
@@ -148,4 +209,14 @@ impl Decoder {
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().expect("no code panics while holding the lock")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_built_in_server_key_is_valid() {
+        assert!(PublicKey::from_hex(&built_in_server_key()).is_ok());
+    }
 }

@@ -1,6 +1,8 @@
 package io.github.apollox939.morselink
 
+import io.github.apollox939.morselink.core.Handshake
 import io.github.apollox939.morselink.core.ProtocolException
+import io.github.apollox939.morselink.core.SecureChannel
 import io.github.apollox939.morselink.core.ServerMessage
 import io.github.apollox939.morselink.core.Symbol
 import io.github.apollox939.morselink.core.joinMessage
@@ -19,6 +21,8 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import okio.ByteString
+import okio.ByteString.Companion.toByteString
 
 /** State of the connection to the server. */
 sealed interface Link {
@@ -28,8 +32,20 @@ sealed interface Link {
     data class Retrying(val reason: String) : Link
 }
 
-/** Stays connected to one channel on the relay server. */
+/** An encrypted connection. */
+private class SecureSocket(private val socket: WebSocket, private val channel: SecureChannel) {
+    /** Messages must go out in the order they were encrypted. */
+    @Synchronized
+    fun send(text: String) {
+        socket.send(channel.encrypt(text).toByteString())
+    }
+
+    fun open(sealed: ByteString): String = channel.decrypt(sealed.toByteArray())
+}
+
+/** Stays connected to one channel on the relay server that has the key [serverKey]. */
 class RelayClient(
+    private val serverKey: String,
     private val retryAfter: Duration = 3.seconds,
     private val onMessage: (ServerMessage) -> Unit,
 ) {
@@ -39,7 +55,7 @@ class RelayClient(
 
     /** Set only while in a channel. */
     @Volatile
-    private var joined: WebSocket? = null
+    private var joined: SecureSocket? = null
 
     val link: StateFlow<Link> = state.asStateFlow()
 
@@ -65,15 +81,18 @@ class RelayClient(
 
     /** Runs one connection and returns why it ended. */
     private suspend fun session(url: String, join: String): String {
-        val incoming = Channel<String>(Channel.UNLIMITED)
+        val handshake = Handshake(serverKey)
+        val incoming = Channel<ByteString>(Channel.UNLIMITED)
+        var opened = false
         var ending = "The server closed the connection"
         val listener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                webSocket.send(join)
+                opened = true
+                webSocket.send(handshake.hello().toByteString())
             }
 
-            override fun onMessage(webSocket: WebSocket, text: String) {
-                incoming.trySend(text)
+            override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                incoming.trySend(bytes)
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
@@ -87,16 +106,24 @@ class RelayClient(
         }
         val socket = http.newWebSocket(Request.Builder().url(url).build(), listener)
         try {
-            for (text in incoming) {
+            val reply = incoming.receiveCatching().getOrNull()
+                ?: return if (opened) WRONG_KEY else ending
+            val secure = try {
+                SecureSocket(socket, handshake.finish(reply.toByteArray()))
+            } catch (_: ProtocolException) {
+                return WRONG_KEY
+            }
+            secure.send(join)
+            for (sealed in incoming) {
                 val message = try {
-                    parseServerMessage(text)
+                    parseServerMessage(secure.open(sealed))
                 } catch (_: ProtocolException) {
                     return "The server sent something this app doesn't understand"
                 }
                 when (message) {
                     is ServerMessage.Error -> return message.reason
                     is ServerMessage.Joined -> {
-                        joined = socket
+                        joined = secure
                         state.value = Link.Online
                     }
                     else -> {}
@@ -108,5 +135,9 @@ class RelayClient(
             joined = null
             socket.close(1000, null)
         }
+    }
+
+    private companion object {
+        const val WRONG_KEY = "This server doesn't have the key this app was built for"
     }
 }
